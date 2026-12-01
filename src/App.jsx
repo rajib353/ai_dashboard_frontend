@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 
-const API = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080';
+const API = import.meta.env.VITE_API_BASE_URL || 'https://aidashboardbackend-production-0137a2ad.up.railway.app';
 
 async function getCsrf() {
   const response = await fetch(`${API}/api/auth/csrf`, { credentials: 'include' });
