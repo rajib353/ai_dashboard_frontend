@@ -1,9 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
-
-const API = import.meta.env.VITE_API_BASE_URL || 'https://aidashboardbackend-production-0137a2ad.up.railway.app';
+import { API_BASE_URL } from './config';
 
 async function getCsrf() {
-  const response = await fetch(`${API}/api/auth/csrf`, { credentials: 'include' });
+  const response = await fetch(`${API_BASE_URL}/api/auth/csrf`, { credentials: 'include' });
   if (!response.ok) throw new Error('Could not start a secure session.');
   return (await response.json()).token;
 }
@@ -12,7 +11,7 @@ async function request(path, options = {}) {
   const method = (options.method || 'GET').toUpperCase();
   const headers = { 'Content-Type': 'application/json', ...(options.headers || {}) };
   if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) headers['X-XSRF-TOKEN'] = await getCsrf();
-  const response = await fetch(`${API}${path}`, {
+  const response = await fetch(`${API_BASE_URL}${path}`, {
     ...options, method, headers, credentials: 'include',
   });
   if (response.status === 204) return null;
@@ -103,6 +102,11 @@ function AgentWorkspace({ activeTab, onTabChange, assistantEnabled }) {
   const [query, setQuery] = useState('');
   const [attribute, setAttribute] = useState('');
   const [results, setResults] = useState([]);
+  const [resultQuery, setResultQuery] = useState('');
+  const [resultAttribute, setResultAttribute] = useState('');
+  const [currentPage, setCurrentPage] = useState(0);
+  const [totalPages, setTotalPages] = useState(0);
+  const [totalResults, setTotalResults] = useState(0);
   const [catalogStatus, setCatalogStatus] = useState('Search the mobile product catalog.');
   const [searching, setSearching] = useState(false);
   const [question, setQuestion] = useState('');
@@ -141,26 +145,45 @@ function AgentWorkspace({ activeTab, onTabChange, assistantEnabled }) {
     }
   }
 
-  async function searchCatalog(event) {
-    event.preventDefault();
-    const searchTerm = query.trim();
+  async function loadCatalogPage(searchTerm, searchAttribute, page) {
     if (!searchTerm) return;
 
     setSearching(true);
     setCatalogError('');
-    setCatalogStatus('Searching catalog…');
+    setCatalogStatus(page === 0 ? 'Searching catalog…' : 'Loading results…');
     try {
-      const params = new URLSearchParams({ q: searchTerm, attribute, limit: '8' });
+      const params = new URLSearchParams({
+        q: searchTerm,
+        attribute: searchAttribute,
+        page: String(page),
+        limit: '8',
+      });
       const data = await request(`/api/catalog/search?${params}`);
-      setResults(data);
-      setCatalogStatus(`${data.length} result${data.length === 1 ? '' : 's'}`);
+      setResults(data.content);
+      setResultQuery(searchTerm);
+      setResultAttribute(searchAttribute);
+      setCurrentPage(data.page);
+      setTotalPages(data.totalPages);
+      setTotalResults(data.totalElements);
+      setCatalogStatus(data.totalPages
+        ? `${data.totalElements} result${data.totalElements === 1 ? '' : 's'} · Page ${data.page + 1} of ${data.totalPages}`
+        : '0 results');
     } catch (e) {
       setResults([]);
+      setTotalPages(0);
+      setTotalResults(0);
       setCatalogError(e.message);
       setCatalogStatus('Catalog search failed');
     } finally {
       setSearching(false);
     }
+  }
+
+  async function searchCatalog(event) {
+    event.preventDefault();
+    const searchTerm = query.trim();
+    if (!searchTerm) return;
+    await loadCatalogPage(searchTerm, attribute, 0);
   }
 
   async function askCatalog(event) {
@@ -240,6 +263,11 @@ function AgentWorkspace({ activeTab, onTabChange, assistantEnabled }) {
           {fields.length ? <dl>{fields.map(([name, value]) => <div key={name}><dt>{name.replace(/([A-Z])/g, ' $1')}</dt><dd>{value}</dd></div>)}</dl> : <p>{result.excerpt}</p>}
         </article>;
       })}</div>}
+      {totalPages > 1 && <nav className="catalog-pagination" aria-label="Catalog search pages">
+        <button className="button button-quiet" disabled={searching || currentPage === 0} onClick={() => loadCatalogPage(resultQuery, resultAttribute, currentPage - 1)}>Previous</button>
+        <span>Page {currentPage + 1} of {totalPages} <small>({totalResults} results)</small></span>
+        <button className="button button-quiet" disabled={searching || currentPage + 1 >= totalPages} onClick={() => loadCatalogPage(resultQuery, resultAttribute, currentPage + 1)}>Next</button>
+      </nav>}
       <form className="catalog-question-form" onSubmit={askCatalog}>
         <input aria-label="Ask the catalog agent" value={question} onChange={(event) => setQuestion(event.target.value)} placeholder="Ask a question about the catalog…" required />
         <button className="button button-primary" disabled={asking || !question.trim() || !assistantEnabled}>{asking ? 'Thinking…' : 'Ask catalog agent'}</button>
